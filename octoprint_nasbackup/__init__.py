@@ -22,8 +22,14 @@ from collections import deque
 
 import flask
 import octoprint.plugin
+from octoprint.access.permissions import Permissions
 
 MAX_LOG_ENTRIES = 400
+
+# Translated in nasbackup.js - keep both in sync.
+INVALID_SUBDIR_MESSAGE = (
+    "The sub-directory must not contain quotes, semicolons or control characters."
+)
 
 # Raspberry Pi boot partition (the FAT partition visible when the SD card is
 # put into a Windows PC). Older images / OctoPi mount it at /boot, Bookworm
@@ -102,6 +108,7 @@ class NasBackupPlugin(
             smb_password="",
             smb_domain="",
             smb_version="3.0",
+            smb_encrypt=False,
             # Backup options
             exclude_uploads=False,
             exclude_timelapse=True,
@@ -132,6 +139,11 @@ class NasBackupPlugin(
             verify_upload_size=True,
             verify_upload_zip=True,
         )
+
+    def get_settings_restricted_paths(self):
+        # Without this, everyone with "Settings Access" (by default also
+        # read-only users) gets the NAS login via GET /api/settings.
+        return {"admin": [["smb_username"], ["smb_password"], ["smb_domain"]]}
 
     def get_settings_version(self):
         return 1
@@ -298,7 +310,17 @@ class NasBackupPlugin(
             clear_logs=[],
         )
 
+    def is_api_protected(self):
+        return True
+
+    @staticmethod
+    def _require_settings_permission():
+        # is_api_protected() only checks for a login (OctoPrint 1.11.2+).
+        if not Permissions.SETTINGS.can():
+            flask.abort(403)
+
     def on_api_command(self, command, data):
+        self._require_settings_permission()
         self._plugin_log("API command received: {}".format(command))
 
         if command == "trigger_backup":
@@ -327,6 +349,7 @@ class NasBackupPlugin(
         return flask.abort(400)
 
     def on_api_get(self, request):
+        self._require_settings_permission()
         next_run_str = None
         if self._next_run is not None:
             try:
@@ -575,6 +598,7 @@ class NasBackupPlugin(
 
             server_name   = self._get_server_name()
             transfer_mode = self._get_transfer_mode()
+            self._get_smb_subdir()  # reject a bad path before creating a ZIP
             self._log("Server name   : {}".format(server_name))
             self._log("Transfer mode : {}".format(transfer_mode))
 
@@ -775,9 +799,7 @@ class NasBackupPlugin(
     # -- Step 2b ---------------------------------------------------------------
 
     def _transfer_smbclient(self, zip_path, server_name, timestamp):
-        subdir      = self._resolve_vars(
-            self._settings.get(["smb_subdir"]) or "OctoPrint"
-        )
+        subdir      = self._get_smb_subdir()
         remote_snap = "{}/{}/{}".format(subdir, server_name, timestamp)
         self._log("  Remote snap path: {}".format(remote_snap))
 
@@ -785,7 +807,10 @@ class NasBackupPlugin(
 
         remote_zip = "{}/{}".format(remote_snap, os.path.basename(zip_path))
         self._log("  Uploading ZIP -> {}".format(remote_zip))
-        rc, out, err = self._smb_exec("put \"{}\" \"{}\"".format(zip_path, remote_zip))
+        rc, out, err = self._smb_exec(
+            "put \"{}\" \"{}\"".format(zip_path, remote_zip),
+            timeout=self._transfer_timeout(os.path.getsize(zip_path)),
+        )
         if rc != 0:
             raise RuntimeError(
                 "smbclient upload failed (exit {}): {}".format(rc, err.strip())
@@ -924,7 +949,8 @@ class NasBackupPlugin(
                     return
             remote_tar = "{}/system_backup.tar.gz".format(remote_snap)
             rc, out, err = self._smb_exec(
-                "put \"{}\" \"{}\"".format(tar_path, remote_tar)
+                "put \"{}\" \"{}\"".format(tar_path, remote_tar),
+                timeout=self._transfer_timeout(os.path.getsize(tar_path)),
             )
             if rc != 0:
                 self._log("  [system] Upload failed: {}".format(err.strip()), "WARNING")
@@ -965,7 +991,7 @@ class NasBackupPlugin(
             # so the check costs no SD card writes or free space.
             local_hash = self._sha256_file(zip_path)
             remote_hash, remote_bytes, err = self._smb_stream_sha256(
-                remote_zip, timeout=max(600, local_size // 262_144))
+                remote_zip, timeout=self._transfer_timeout(local_size))
             if remote_hash is None:
                 raise RuntimeError(
                     "NAS verification failed: could not read back {}: {}".format(
@@ -1056,9 +1082,7 @@ class NasBackupPlugin(
                 shutil.rmtree(os.path.join(snap_base, snap), ignore_errors=True)
 
         elif transfer_mode == "smbclient":
-            subdir           = self._resolve_vars(
-                self._settings.get(["smb_subdir"]) or "OctoPrint"
-            )
+            subdir           = self._get_smb_subdir()
             remote_snap_base = "{}/{}".format(subdir, server_name)
             snapshots        = self._smb_list_subdirs(remote_snap_base)
             self._log("  Found {} remote snapshot(s).".format(len(snapshots)))
@@ -1158,6 +1182,40 @@ class NasBackupPlugin(
                 cf.write("domain={}\n".format(domain))
         return cred_file
 
+    @staticmethod
+    def _transfer_timeout(size):
+        """Seconds allowed for a file transfer: 10 min, or 256 KiB/s if longer."""
+        return max(600, size // 262_144)
+
+    def _get_smb_subdir(self):
+        """Return the target folder; raises RuntimeError if it is unsafe.
+
+        The path ends up inside smbclient's command string, where a quote or
+        semicolon would start another smbclient command.
+        """
+        subdir = self._resolve_vars(self._settings.get(["smb_subdir"]) or "OctoPrint")
+        if re.search(r'[";\x00-\x1f\x7f]', subdir):
+            raise RuntimeError(INVALID_SUBDIR_MESSAGE)
+        return subdir
+
+    @staticmethod
+    def _smb_encrypt_args():
+        """Arguments that make smbclient refuse unencrypted connections.
+
+        Samba 4.15 replaced -e. The new --client-protection=encrypt is not
+        used because 4.13 (Debian 11) accepts it but doesn't encrypt.
+        """
+        try:
+            out = subprocess.run(
+                ["smbclient", "--version"], capture_output=True, text=True, timeout=10
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        m = re.search(r"(\d+)\.(\d+)", out)
+        if m and (int(m.group(1)), int(m.group(2))) < (4, 15):
+            return ["-e"]
+        return ["--option=client smb encrypt=required"]
+
     def _smb_args(self, cred_file, command):
         host  = self._settings.get(["smb_host"])  or ""
         share = self._settings.get(["smb_share"]) or ""
@@ -1165,9 +1223,10 @@ class NasBackupPlugin(
         smb_proto = "SMB3" if (
             self._settings.get(["smb_version"]) or "3.0"
         ).startswith("3") else "SMB2"
+        encrypt = self._smb_encrypt_args() if self._get_bool("smb_encrypt") else []
         return ["smbclient", unc, "-A", cred_file,
                 "--option=client min protocol=SMB2",
-                "-m", smb_proto, "-c", command]
+                "-m", smb_proto] + encrypt + ["-c", command]
 
     def _smb_exec(self, command, timeout=120):
         cred_file = self._smb_write_creds()
@@ -1287,6 +1346,10 @@ class NasBackupPlugin(
                 self._settings.get(["smb_share"]),
             )
         )
+        try:
+            self._get_smb_subdir()
+        except RuntimeError as exc:
+            return {"success": False, "message": str(exc)}
         rc, out, err = self._smb_exec("ls")
         self._plugin_log("SMB test result: rc={} err={}".format(rc, err.strip()[:100]))
         if rc == 0:
@@ -1499,7 +1562,7 @@ class NasBackupPlugin(
 __plugin_name__         = "NAS Backup"
 __plugin_identifier__   = "nasbackup"
 __plugin_pythoncompat__ = ">=3.7,<4"
-__plugin_version__      = "0.3.27"
+__plugin_version__      = "0.3.28"
 __plugin_description__  = (
     "Automated OctoPrint backups to a NAS over SMB - "
     "scheduled (daily/weekly/monthly), GFS retention."

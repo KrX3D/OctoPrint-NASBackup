@@ -17,6 +17,9 @@ $(function () {
         if (message === "SMB connection successful.") {
             return tr("SMB connection successful.");
         }
+        if (message === "The sub-directory must not contain quotes, semicolons or control characters.") {
+            return tr("The sub-directory must not contain quotes, semicolons or control characters.");
+        }
         var m = /^Completed in (\d+)s\.$/.exec(message);
         if (m) {
             return tr("Completed in {seconds}s.").replace("{seconds}", m[1]);

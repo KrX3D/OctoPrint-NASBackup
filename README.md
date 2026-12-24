@@ -103,6 +103,7 @@ The plugin ships with these defaults (from `get_settings_defaults()`):
 | `smb_password` | empty |
 | `smb_domain` | empty |
 | `smb_version` | `3.0` |
+| `smb_encrypt` | `false` |
 | `exclude_uploads` | `false` |
 | `exclude_timelapse` | `true` |
 | `local_keep_count` | `5` |
@@ -246,3 +247,10 @@ The plugin ships with these defaults (from `get_settings_defaults()`):
 
 ### 0.3.27
 - Added a pytest suite (`tests/`) for GFS retention, startup kind detection and the NAS upload checks; it runs on every pull request on Python 3.9, 3.11 and 3.13. No behavior change.
+
+### 0.3.28
+- Security: the NAS username, password and domain are now only sent to admins. Before, every account with "Settings Access" (by default also read-only users) could read them. If you have non-admin accounts or API keys, change the NAS password after updating.
+- Security: the plugin API (status, log, start backup, connection test, clear log) now requires the "Settings Admin" permission. Before, it worked without login.
+- New option "Encrypt the transfer" (`smb_encrypt`, off by default): requires SMB3 encryption and fails instead of falling back to an unencrypted transfer.
+- Uploads are no longer aborted after 120 seconds; the limit is now at least 10 minutes and grows with the file size.
+- Sub-directories containing quotes, semicolons or control characters are rejected, because they could run extra `smbclient` commands.

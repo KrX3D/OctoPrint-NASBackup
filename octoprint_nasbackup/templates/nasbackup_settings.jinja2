@@ -280,6 +280,19 @@
                         </select>
                     </div>
                 </div>
+
+                <div class="control-group">
+                    <div class="controls">
+                        <label class="checkbox">
+                            <input type="checkbox"
+                                   data-bind="checked: settings.smb_encrypt">
+                            {{ _("Encrypt the transfer") }}
+                        </label>
+                        <span class="help-block muted">
+                            {{ _("Needs SMB version 3.0 or newer and a NAS that supports SMB3 encryption. If it isn't supported, the backup fails instead of being sent unencrypted.") }}
+                        </span>
+                    </div>
+                </div>
             </div>
 
             <hr style="margin:14px 0 10px;">

@@ -35,6 +35,15 @@ def _install_stubs():
         octoprint.plugin = plugin
         sys.modules["octoprint"] = octoprint
         sys.modules["octoprint.plugin"] = plugin
+        access = types.ModuleType("octoprint.access")
+        permissions = types.ModuleType("octoprint.access.permissions")
+        permissions.Permissions = types.SimpleNamespace(
+            SETTINGS=types.SimpleNamespace(can=lambda: True)
+        )
+        octoprint.access = access
+        access.permissions = permissions
+        sys.modules["octoprint.access"] = access
+        sys.modules["octoprint.access.permissions"] = permissions
     if "flask" not in sys.modules:
         sys.modules["flask"] = types.ModuleType("flask")
 
