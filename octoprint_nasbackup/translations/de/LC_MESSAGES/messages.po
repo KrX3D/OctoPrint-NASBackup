@@ -408,3 +408,12 @@ msgstr "ZIP vom NAS zurücklesen, Prüfsumme vergleichen und Archiv testen"
 
 msgid "A failed check marks the backup as failed and skips local pruning and NAS retention. Reading back takes about as long as the upload but writes nothing to the SD card."
 msgstr "Schlägt eine Prüfung fehl, gilt das Backup als fehlgeschlagen und lokales Aufräumen sowie die NAS-Aufbewahrung werden übersprungen. Das Zurücklesen dauert etwa so lange wie der Upload, schreibt aber nichts auf die SD-Karte."
+
+msgid "Encrypt the transfer"
+msgstr "Übertragung verschlüsseln"
+
+msgid "Needs SMB version 3.0 or newer and a NAS that supports SMB3 encryption. If it isn't supported, the backup fails instead of being sent unencrypted."
+msgstr "Benötigt SMB-Version 3.0 oder neuer und ein NAS, das SMB3-Verschlüsselung unterstützt. Fehlt die Unterstützung, schlägt das Backup fehl, statt unverschlüsselt übertragen zu werden."
+
+msgid "The sub-directory must not contain quotes, semicolons or control characters."
+msgstr "Das Unterverzeichnis darf keine Anführungszeichen, Semikolons oder Steuerzeichen enthalten."
