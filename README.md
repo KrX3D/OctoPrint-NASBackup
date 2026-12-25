@@ -254,3 +254,6 @@ The plugin ships with these defaults (from `get_settings_defaults()`):
 - New option "Encrypt the transfer" (`smb_encrypt`, off by default): requires SMB3 encryption and fails instead of falling back to an unencrypted transfer.
 - Uploads are no longer aborted after 120 seconds; the limit is now at least 10 minutes and grows with the file size.
 - Sub-directories containing quotes, semicolons or control characters are rejected, because they could run extra `smbclient` commands.
+
+### 0.3.29
+- The settings page now opts in to template autoescaping, which OctoPrint 2.1.0 enforces. No visible change.
