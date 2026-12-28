@@ -191,6 +191,9 @@ class NasBackupPlugin(
 
     # -- TemplatePlugin --------------------------------------------------------
 
+    def is_template_autoescaped(self):
+        return True
+
     def get_template_configs(self):
         return [dict(
             type="settings",
@@ -1562,7 +1565,7 @@ class NasBackupPlugin(
 __plugin_name__         = "NAS Backup"
 __plugin_identifier__   = "nasbackup"
 __plugin_pythoncompat__ = ">=3.7,<4"
-__plugin_version__      = "0.3.28"
+__plugin_version__      = "0.3.29"
 __plugin_description__  = (
     "Automated OctoPrint backups to a NAS over SMB - "
     "scheduled (daily/weekly/monthly), GFS retention."
