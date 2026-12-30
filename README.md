@@ -257,3 +257,7 @@ The plugin ships with these defaults (from `get_settings_defaults()`):
 
 ### 0.3.29
 - The settings page now opts in to template autoescaping, which OctoPrint 2.1.0 enforces. No visible change.
+
+### 0.3.30
+- `0` for daily, weekly, monthly or yearly retention now reliably turns that tier off instead of sometimes falling back to the default.
+- Retention never deletes the newest snapshot, even if all four values are `0` or every snapshot is older than the configured windows.
