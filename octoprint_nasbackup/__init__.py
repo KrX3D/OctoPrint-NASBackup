@@ -1101,11 +1101,18 @@ class NasBackupPlugin(
 
         self._log("  Retention applied.")
 
+    def _get_keep_count(self, key, default):
+        """Snapshots to keep for a tier. 0 turns it off, unset/empty is the default."""
+        val = self._settings.get([key])
+        if val is None or val == "":
+            return default
+        return max(0, int(val))
+
     def _gfs_calculate_deletions(self, snapshot_names):
-        keep_daily   = max(0, int(self._settings.get(["keep_daily"])   or 7))
-        keep_weekly  = max(0, int(self._settings.get(["keep_weekly"])  or 8))
-        keep_monthly = max(0, int(self._settings.get(["keep_monthly"]) or 12))
-        keep_yearly  = max(0, int(self._settings.get(["keep_yearly"])  or 5))
+        keep_daily   = self._get_keep_count("keep_daily", 7)
+        keep_weekly  = self._get_keep_count("keep_weekly", 8)
+        keep_monthly = self._get_keep_count("keep_monthly", 12)
+        keep_yearly  = self._get_keep_count("keep_yearly", 5)
 
         now     = datetime.datetime.now()
         to_keep = set()
@@ -1129,6 +1136,11 @@ class NasBackupPlugin(
                 to_keep.add(name)
 
         parsed.sort(reverse=True)
+
+        # Never delete the newest snapshot, even if every tier is 0 or it is
+        # older than all windows - otherwise no backup would be left.
+        if parsed:
+            to_keep.add(parsed[0][1])
 
         for dt, name in parsed:
             age_days = (now - dt).days
@@ -1565,7 +1577,7 @@ class NasBackupPlugin(
 __plugin_name__         = "NAS Backup"
 __plugin_identifier__   = "nasbackup"
 __plugin_pythoncompat__ = ">=3.7,<4"
-__plugin_version__      = "0.3.29"
+__plugin_version__      = "0.3.30"
 __plugin_description__  = (
     "Automated OctoPrint backups to a NAS over SMB - "
     "scheduled (daily/weekly/monthly), GFS retention."

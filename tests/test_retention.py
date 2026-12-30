@@ -147,15 +147,44 @@ def test_daily_tier_does_not_use_up_the_weekly_slot(plugin):
     assert plugin._gfs_calculate_deletions(names) == {snap(2, hour=1)}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="keep_* = 0 falls back to the default (int(0 or 7)), although the UI allows 0",
-)
 def test_zero_disables_daily_tier(plugin):
     plugin._settings.values.update(keep_daily=0)
     # Without dailies both fall into the weekly tier (ISO week 46): keep only
     # the newer one.
     assert plugin._gfs_calculate_deletions([snap(0), snap(1)]) == {snap(1)}
+
+
+@pytest.mark.parametrize("key, days_ago", [
+    ("keep_weekly", 20), ("keep_monthly", 200), ("keep_yearly", 1000),
+])
+def test_zero_disables_the_other_tiers(plugin, key, days_ago):
+    # Only the tested tier covers this age once all tiers are 0.
+    plugin._settings.values.update(
+        keep_daily=0, keep_weekly=0, keep_monthly=0, keep_yearly=0)
+    names = [snap(0), snap(days_ago)]
+    assert plugin._gfs_calculate_deletions(names) == {snap(days_ago)}
+    plugin._settings.values.pop(key)  # unset -> default, tier is on again
+    assert snap(days_ago) in kept(plugin, names)
+
+
+@pytest.mark.parametrize("zero", [0, "0"])
+def test_all_zero_keeps_only_the_newest(plugin, zero):
+    # The settings page saves numbers as strings, so both forms must be safe.
+    plugin._settings.values.update(
+        keep_daily=zero, keep_weekly=zero, keep_monthly=zero, keep_yearly=zero)
+    names = [snap(1), snap(0, hour=3), snap(0, hour=11), snap(400)]
+    assert kept(plugin, names) == {snap(0, hour=11)}
+
+
+def test_newest_is_kept_even_when_older_than_every_window(plugin):
+    names = [snap(2500), snap(3000)]
+    assert kept(plugin, names) == {snap(2500)}
+
+
+@pytest.mark.parametrize("empty", [None, ""])
+def test_empty_setting_uses_the_default(plugin, empty):
+    plugin._settings.values.update(keep_daily=empty)
+    assert plugin._gfs_calculate_deletions([snap(d) for d in range(7)]) == set()
 
 
 # -- _apply_retention (SMB) ----------------------------------------------------
